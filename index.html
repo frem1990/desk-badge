@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Desk</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Desk">
+<meta name="theme-color" content="#14213d">
+<style>
+  :root { --bg: #f6f7f9; --fg: #1b1f24; --sub: #5b6470; --card: #fff; --line: #e3e6ea; --accent: #14213d; --warn: #9a3412; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg: #101317; --fg: #e8eaed; --sub: #a0a8b3; --card: #191d23; --line: #2a3038; --accent: #8fb3ff; --warn: #fdba74; }
+  }
+  :root[data-theme="dark"] { --bg: #101317; --fg: #e8eaed; --sub: #a0a8b3; --card: #191d23; --line: #2a3038; --accent: #8fb3ff; --warn: #fdba74; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, "Hiragino Sans", sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 16px 32px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 12px 0; }
+  ol { padding-left: 1.4em; margin: 8px 0; }
+  li { margin: 6px 0; }
+  .sub { color: var(--sub); font-size: 14px; }
+  .warn { color: var(--warn); }
+  button, a.btn { display: block; width: 100%; padding: 14px; margin: 12px 0 0; border: 0; border-radius: 10px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 600; text-align: center; text-decoration: none; }
+  a.btn.ghost, button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Desk</h1>
+
+  <!-- Safari のタブで開いた: ホーム画面に置く -->
+  <section class="card" data-v="add" hidden>
+    <p>ホーム画面に置くと、アイコンに「あなたの番」の件数が出ます。</p>
+    <ol>
+      <li>下の共有ボタン(□と↑)を押す</li>
+      <li>「ホーム画面に追加」を押す(「Web アプリとして開く」が出たら入れたまま)</li>
+      <li>ホーム画面の Desk のアイコンから開き直す</li>
+    </ol>
+    <p class="sub">前からある Desk のブックマークは消してかまいません。</p>
+    <a class="btn ghost" data-desk href="#">このまま Desk を開く</a>
+  </section>
+
+  <!-- ホーム画面から開いた・まだ入れていない: 通知を許可して入れる -->
+  <section class="card" data-v="setup" hidden>
+    <p>アイコンに件数を出すには、iPhone の通知の許可が要ります。</p>
+    <ol>
+      <li>下のボタンを押し、「許可」を押す</li>
+      <li>Desk が開いたら、上の帯の「入れる」を押す</li>
+      <li>iPhone の 設定 → 通知 → Desk で、ロック画面・通知センター・バナー・サウンドを切り、<b>バッジだけ</b>入れたままにする</li>
+    </ol>
+    <p class="sub">通知は内部で届きますが、3. の設定で画面にも音にも出なくなります。数字は1〜2分ごとに数えて送られます。</p>
+    <button type="button" data-go>通知を許可して入れる</button>
+    <p class="warn" data-msg hidden></p>
+    <a class="btn ghost" data-desk href="#">入れずに Desk を開く</a>
+  </section>
+
+  <!-- 入れ済み: Desk を開く(自動で移る。戻ってきたときのボタン) -->
+  <section class="card" data-v="open" hidden>
+    <p>Desk を開いています…</p>
+    <a class="btn" data-desk href="#">Desk を開く</a>
+    <a class="btn ghost" href="?setup=1">件数の設定をやり直す</a>
+  </section>
+
+  <section class="card" data-v="broken" hidden>
+    <p class="warn" data-why></p>
+    <a class="btn ghost" data-desk href="#">Desk を開く</a>
+  </section>
+</main>
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  var C = window.DESK_BADGE || {};
+  var KEY = 'desk-badge-endpoint';     // Desk に渡し終えた購読の宛先(入れ直しが要るかを見る)
+  var DESK = String(C.desk || '');
+  var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  var forceSetup = /(?:^|[?&])setup=1(?:&|$)/.test(location.search.slice(1));
+
+  function show(v) {
+    document.querySelectorAll('[data-v]').forEach(function (s) { s.hidden = s.getAttribute('data-v') !== v; });
+  }
+  function lsGet() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+  function lsSet(v) { try { localStorage.setItem(KEY, v); } catch (e) { /* 覚えられなければ毎回入れ直しを出すだけ */ } }
+  function b64url(str) {
+    return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function keyBytes(b64) {
+    var s = String(b64).replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    var bin = atob(s), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  /** Desk に渡すのは宛先と鍵だけ(expirationTime などは渡さない) */
+  function subParam(sub) {
+    var j = sub.toJSON();
+    return b64url(JSON.stringify({ endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } }));
+  }
+  function openDesk(param) { location.href = DESK + (param ? '?badge_sub=' + param : ''); }
+  function broken(why) { document.querySelector('[data-why]').textContent = why; show('broken'); }
+
+  document.querySelectorAll('[data-desk]').forEach(function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); openDesk(''); });
+  });
+  if (!/^https:\/\/script\.google\.com\//.test(DESK)) { broken('Desk の URL が設定されていません(config.js)'); return; }
+
+  if (!standalone) { show('add'); return; }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    broken('この iPhone では件数を出せません(iOS 16.4 以上で、ホーム画面から開く必要があります)');
+    return;
+  }
+
+  var regP = navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; });
+
+  regP.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+    if (!forceSetup && Notification.permission === 'granted' && sub && lsGet() === sub.endpoint) {
+      show('open');
+      openDesk('');
+      return;
+    }
+    show('setup');
+  }).catch(function (err) { broken('準備に失敗しました: ' + (err && err.message || err)); });
+
+  var msg = document.querySelector('[data-msg]');
+  function say(t) { msg.textContent = t; msg.hidden = !t; }
+
+  document.querySelector('[data-go]').addEventListener('click', function () {
+    say('');
+    if (!C.vapid) { say('push の鍵がまだ設定されていません(config.js の vapid)。'); return; }
+    // 許可の問いは押したその場で出す(iOS は押した操作の中でしか出さない)
+    Notification.requestPermission().then(function (perm) {
+      if (perm !== 'granted') throw new Error('通知が許可されませんでした。設定 → 通知 → Desk で許可してから、もう一度押してください');
+      return regP;
+    }).then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (sub) {
+        return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(C.vapid) });
+      });
+    }).then(function (sub) {
+      lsSet(sub.endpoint);
+      openDesk(subParam(sub));
+    }).catch(function (err) { say(String(err && err.message || err)); });
+  });
+})();
+</script>
+</body>
+</html>
