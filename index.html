@@ -36,8 +36,9 @@
   <!-- Safari のタブで開いた: ホーム画面に置く -->
   <section class="card" data-v="add" hidden>
     <p>ホーム画面に置くと、アイコンに「あなたの番」の件数が出ます。</p>
+    <p class="warn">上に × がある画面(ほかのアプリの中のブラウザ)では置けません。右下の羅針盤のボタンで Safari に開き直してから、次の手順をしてください。</p>
     <ol>
-      <li>下の共有ボタン(□と↑)を押す</li>
+      <li>Safari の共有ボタン(□と↑)を押す</li>
       <li>「ホーム画面に追加」を押す(「Web アプリとして開く」が出たら入れたまま)</li>
       <li>ホーム画面の Desk のアイコンから開き直す</li>
     </ol>
@@ -78,7 +79,10 @@
   var C = window.DESK_BADGE || {};
   var KEY = 'desk-badge-endpoint';     // Desk に渡し終えた購読の宛先(入れ直しが要るかを見る)
   var DESK = String(C.desk || '');
-  var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  // iPhone はホーム画面から開いたときだけ navigator.standalone が true(アプリの中のブラウザ〔上に ×〕は false)。
+  // display-mode はアプリの中のブラウザでも standalone を返すことがあるので、iPhone では見ない(2026-11-28 の実機)
+  var ios = typeof window.navigator.standalone === 'boolean';
+  var standalone = ios ? window.navigator.standalone === true : !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
   var forceSetup = /(?:^|[?&])setup=1(?:&|$)/.test(location.search.slice(1));
 
   function show(v) {
@@ -134,7 +138,7 @@
     if (!C.vapid) { say('push の鍵がまだ設定されていません(config.js の vapid)。'); return; }
     // 許可の問いは押したその場で出す(iOS は押した操作の中でしか出さない)
     Notification.requestPermission().then(function (perm) {
-      if (perm !== 'granted') throw new Error('通知が許可されませんでした。設定 → 通知 → Desk で許可してから、もう一度押してください');
+      if (perm !== 'granted') throw new Error('通知が許可されませんでした。ホーム画面の Desk のアイコンから開いているか確かめてください。開いているのに出ないときは、設定 → 通知 → Desk で許可してから、もう一度押してください');
       return regP;
     }).then(function (reg) {
       return reg.pushManager.getSubscription().then(function (sub) {
